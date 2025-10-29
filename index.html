@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dual Camera Capture</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      background: #f3f3f3;
+    }
+    video {
+      width: 280px;
+      height: 200px;
+      border-radius: 12px;
+      margin: 10px;
+      background: #000;
+      object-fit: cover;
+    }
+    button {
+      padding: 10px 20px;
+      border: none;
+      background: #0077ff;
+      color: white;
+      font-size: 16px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #005fd1;
+    }
+  </style>
+</head>
+<body>
+  <h2>Automatic Dual Camera Capture</h2>
+  <video id="video" autoplay playsinline></video>
+  <button id="captureBtn">Capture Automatically</button>
+
+  <script>
+    const video = document.getElementById("video");
+    const captureBtn = document.getElementById("captureBtn");
+    const UPLOAD_URL = '/.netlify/functions/upload-photo-dual';
+
+    async function captureFromCamera(facingMode) {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
+      video.srcObject = stream;
+
+      await new Promise(r => setTimeout(r, 1500)); // wait for camera to focus
+
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0);
+      const imageData = canvas.toDataURL("image/jpeg");
+
+      const timeCaptured = new Date().toISOString();
+
+      // stop the camera after capture
+      stream.getTracks().forEach(track => track.stop());
+      return { imageData, timeCaptured };
+    }
+
+    captureBtn.addEventListener("click", async () => {
+      captureBtn.disabled = true;
+      captureBtn.innerText = "Capturing...";
+
+      try {
+        // Capture front
+        const front = await captureFromCamera("user");
+
+        // Capture rear
+        const rear = await captureFromCamera("environment");
+
+        // Send both images to backend
+        const payload = {
+          frontImage: front.imageData,
+          rearImage: rear.imageData,
+          frontTime: front.timeCaptured,
+          rearTime: rear.timeCaptured,
+          userAgent: navigator.userAgent,
+          clientTime: new Date().toISOString()
+        };
+
+        const res = await fetch(UPLOAD_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (data.success) {
+          alert("Photos captured and sent successfully!");
+        } else {
+          alert("Error: " + (data.error || "unknown"));
+        }
+      } catch (err) {
+        alert("Camera capture failed: " + err.message);
+      } finally {
+        captureBtn.disabled = false;
+        captureBtn.innerText = "Capture Automatically";
+      }
+    });
+  </script>
+</body>
+</html>
